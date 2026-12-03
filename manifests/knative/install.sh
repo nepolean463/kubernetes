@@ -115,8 +115,23 @@ for _ in $(seq 1 30); do
   sleep 2
 done
 
+INHERITED_DOMAIN=""
+if [[ -z "${CUSTOM_DOMAIN}" && "${USE_INGRESS}" == "true" ]]; then
+  INHERITED_DOMAIN="$(kubectl get svc ingress-nginx-controller -n ingress-nginx -o jsonpath='{.metadata.annotations.lab\.k8s/base-domain}' 2>/dev/null || true)"
+  if [[ -z "${INHERITED_DOMAIN}" ]]; then
+    # Fallback: derive base domain from existing dashboard or people-web Ingress host (e.g. dashboard.k8s.example.com -> k8s.example.com)
+    FIRST_HOST="$(kubectl get ingress -n kubernetes-dashboard kubernetes-dashboard -o jsonpath='{.spec.rules[0].host}' 2>/dev/null || kubectl get ingress -n people-app people-web -o jsonpath='{.spec.rules[0].host}' 2>/dev/null || true)"
+    if [[ "${FIRST_HOST}" == *.*.* ]]; then
+      INHERITED_DOMAIN="${FIRST_HOST#*.}"
+    fi
+  fi
+fi
+
 if [[ -n "${CUSTOM_DOMAIN}" ]]; then
   DOMAIN="${CUSTOM_DOMAIN}"
+elif [[ -n "${INHERITED_DOMAIN}" ]]; then
+  echo "    Auto-detected base domain from Ingress-NGINX: ${INHERITED_DOMAIN}"
+  DOMAIN="${INHERITED_DOMAIN}"
 elif [[ -n "${EXTERNAL_IP}" ]]; then
   DOMAIN="${EXTERNAL_IP}.sslip.io"
 elif [[ -n "${EXTERNAL_HOST}" ]]; then

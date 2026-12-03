@@ -54,6 +54,9 @@ if [[ -n "${INGRESS_LB_IP}" ]]; then
     "metallb.universe.tf/loadBalancerIPs=${INGRESS_LB_IP}" --overwrite
 fi
 
+kubectl annotate svc ingress-nginx-controller -n ingress-nginx \
+  "lab.k8s/base-domain=${INGRESS_DOMAIN}" --overwrite
+
 echo "3/4 Waiting for Ingress-NGINX Controller & admission webhook..."
 kubectl rollout status deployment/ingress-nginx-controller -n ingress-nginx --timeout=180s
 
