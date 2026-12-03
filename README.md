@@ -57,6 +57,7 @@ A modular, production-standard Infrastructure-as-Code (Terraform) and Configurat
 │   ├── PREREQUISITES.md        # Ubuntu hypervisor, network bridge, and host setup
 │   └── MOP.md                  # Method of Procedure (Deployment, Operations, Teardown)
 ├── manifests/
+│   ├── knative/                # Optional Cloud Run-like serverless stack (Knative Serving + Kourier)
 │   ├── dashboard.yaml          # Kubernetes Dashboard with LoadBalancer on port 443 & admin RBAC
 │   ├── metallb-config.yaml     # MetalLB IPAddressPool (192.168.1.220-230) & L2Advertisement
 │   └── metallb-native.yaml     # Official MetalLB native operator manifest

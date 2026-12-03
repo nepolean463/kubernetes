@@ -1,0 +1,138 @@
+# Knative Serving + Kourier (Cloud Run-like Serverless on Kubernetes)
+
+A self-contained, portable setup to deploy a **Google Cloud Run-equivalent** serverless platform on **this lab cluster** or **any Kubernetes cluster** using **Knative Serving (`v1.24.1`)** and **Kourier (`v1.24.2`)**.
+
+## Features
+- **Scale-to-Zero & Cold-Start Wakeup:** Pods automatically terminate when idle and wake up on incoming HTTP traffic via the Knative Activator.
+- **Automatic URLs (`sslip.io`):** Every deployed `Service` (`ksvc`) automatically receives a working DNS endpoint (`http://<app>.<namespace>.<lb-ip>.sslip.io`) with zero router/DNS configuration.
+- **Immutable Revisions & Traffic Splitting:** Canary and Blue-Green deployments out of the box.
+- **1-Command Install & Clean Teardown:** Spin up on demand for testing, then wipe cleanly back to a bare cluster before shutdown.
+
+---
+
+## Directory Contents
+
+| File | Purpose |
+| :--- | :--- |
+| [serving-crds.yaml](./serving-crds.yaml) | Knative Serving Custom Resource Definitions (`v1.24.1`) |
+| [serving-core.yaml](./serving-core.yaml) | Knative Serving core (`controller`, `autoscaler`, `activator`, `webhook`) |
+| [kourier.yaml](./kourier.yaml) | Lightweight Envoy-based Knative Ingress (`v1.24.2`) |
+| [install.sh](./install.sh) | Portable installer (supports auto-IP, pinned MetalLB IP, custom domain, `--with-sample`) |
+| [uninstall.sh](./uninstall.sh) | Clean uninstaller removing sample apps, Kourier, Knative core, CRDs, and namespaces |
+| [sample-hello.yaml](./sample-hello.yaml) | Sample scale-to-zero Cloud Run-style service (`hello-cloudrun`) |
+
+---
+
+## Prerequisites
+
+1. A working Kubernetes cluster with `kubectl` configured.
+2. A **LoadBalancer provider** (e.g., **MetalLB** on bare-metal/homelab, or cloud LB on GKE/EKS/AKS, or ServiceLB on k3s).
+3. **Outbound internet / registry access from pods** (Knative's `controller` resolves container image tags to SHA digests over HTTPS).
+
+> [!NOTE]
+> **Homelab / Dual-NIC Gotcha (IPv6 & MTU):**
+> If `Revision` fails with `failed to resolve image to digest: context deadline exceeded`:
+> 1. Ensure nodes disable IPv6 on physical/external NICs while **keeping `::1` enabled on loopback `lo`** (required by `kube-apiserver`):
+>    ```ini
+>    net.ipv6.conf.all.disable_ipv6 = 1
+>    net.ipv6.conf.default.disable_ipv6 = 1
+>    net.ipv6.conf.lo.disable_ipv6 = 0
+>    ```
+> 2. Ensure external/CNI MTUs match (`enp0s3` = `1500`, `flannel.1` = `1450`, `cni0` = `1450`, `veth*` = `1450`). An MTU mismatch (`1040`/`990` vs `1450`) breaks TLS handshakes inside pods even when `ping` works.
+
+---
+
+## Quick Start
+
+### Option A: Directly on Any Cluster (where `kubectl` is configured)
+
+```bash
+# 1. Install Knative + Kourier + auto-detect LoadBalancer IP + deploy sample app
+./manifests/knative/install.sh --with-sample
+
+# Or pin a specific MetalLB IP (e.g., 192.168.1.222 in this lab):
+KOURIER_LB_IP=192.168.1.222 ./manifests/knative/install.sh --with-sample
+```
+
+### Option B: From the KVM Host in This Lab (via SSH to `k8s-cp-1`)
+
+If `kubectl` is only configured on `k8s-cp-1` (`192.168.1.210`):
+
+```bash
+# Copy manifests to control plane & install with pinned IP 192.168.1.222
+scp -r manifests/knative ubuntu@192.168.1.210:~/manifests/
+ssh ubuntu@192.168.1.210 "KOURIER_LB_IP=192.168.1.222 ~/manifests/knative/install.sh --with-sample"
+```
+
+### Configuration Environment Variables (`install.sh`)
+
+| Variable | Default | Description |
+| :--- | :--- | :--- |
+| `KOURIER_LB_IP` | *(empty — auto-assigned)* | Optional MetalLB IP to pin via `metallb.universe.tf/loadBalancerIPs` |
+| `CUSTOM_DOMAIN` | `<EXTERNAL-IP>.sslip.io` | Override the base domain in `config-domain` |
+| `WITH_SAMPLE` | `false` | Set `true` (or pass `--with-sample`) to deploy `sample-hello.yaml` |
+
+---
+
+## Testing & Cloud Run Workflows
+
+### 1. Call the Deployed Endpoint
+```bash
+kubectl get ksvc hello-cloudrun
+# Example URL: http://hello-cloudrun.default.192.168.1.222.sslip.io
+curl http://hello-cloudrun.default.192.168.1.222.sslip.io
+```
+
+### 2. Watch Scale-to-Zero & Cold-Start Wakeup
+`sample-hello.yaml` configures `autoscaling.knative.dev/window: "20s"` and `min-scale: "0"`.
+```bash
+# Wait ~20-30s with no traffic -> pod terminates (0/0)
+kubectl get pods -w
+
+# Send a request -> Activator holds connection, boots pod (0 -> 1), returns HTTP 200
+curl http://hello-cloudrun.default.192.168.1.222.sslip.io
+```
+
+### 3. Deploy Your Own App (`Service`)
+```yaml
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: my-api
+  namespace: default
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/min-scale: "0"
+        autoscaling.knative.dev/max-scale: "5"
+    spec:
+      containers:
+        - image: docker.io/library/nginx:alpine
+          ports:
+            - containerPort: 80
+```
+
+### 4. Canary / Blue-Green Traffic Splitting
+```yaml
+spec:
+  traffic:
+    - revisionName: my-api-00001
+      percent: 90
+    - revisionName: my-api-00002
+      percent: 10
+```
+
+---
+
+## Clean Uninstall (Return to Bare Cluster)
+
+To completely remove `hello-cloudrun`, Kourier, Knative Serving, and all Knative CRDs/namespaces:
+
+```bash
+# Locally (where kubectl is configured):
+./manifests/knative/uninstall.sh
+
+# Or from the KVM host in this lab:
+ssh ubuntu@192.168.1.210 "~/manifests/knative/uninstall.sh && rm -rf ~/manifests/knative"
+```

@@ -5,6 +5,7 @@ ethernets:
       macaddress: "${mac_address}"
     dhcp4: false
     dhcp6: false
+    mtu: 1500
     addresses:
       - ${ip_cidr}
     routes:
