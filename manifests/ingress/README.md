@@ -10,7 +10,7 @@ Instead of allocating a separate MetalLB IP for every web application, **one** `
 All HTTP/HTTPS Apps (*.k8s.example.com)
   ├── https://dashboard.k8s.example.com
   ├── http://people.k8s.example.com
-  └── http://<app>-<ns>.k8s.example.com  (optional Knative serverless apps)
+  └── http://<app>.k8s.example.com       (optional Knative serverless apps)
                          │
                          ▼ (ONE wildcard DNS rule: address=/k8s.example.com/<SINGLE_VIP>)
          MetalLB Single VIP (ingress-nginx-controller)
@@ -49,7 +49,7 @@ address=/k8s.example.com/<INGRESS_EXTERNAL_IP>
 When `ingress-nginx` is present, [manifests/knative/install.sh](../knative/install.sh) automatically runs Kourier in `ClusterIP` mode and creates a wildcard `Ingress` (`*.k8s.example.com` → `kourier-internal:80`) sharing the exact same VIP:
 
 ```bash
-CUSTOM_DOMAIN=k8s.example.com ./manifests/knative/install.sh --openshift-urls --with-registry
+CUSTOM_DOMAIN=k8s.example.com ./manifests/knative/install.sh --with-registry
 ```
 
 When Knative is uninstalled (`./manifests/knative/uninstall.sh`), the wildcard `Ingress` is removed while `ingress-nginx` and your core apps remain active.

@@ -74,8 +74,9 @@ ssh <USER>@<CONTROL_PLANE_IP> "~/manifests/knative/install.sh --with-sample"
 | `KOURIER_LB_IP` | *(empty — auto-assigned)* | Optional MetalLB IP to pin via `metallb.universe.tf/loadBalancerIPs` (forces standalone LB mode) |
 | `BEHIND_INGRESS` | `auto` | `auto` shares `ingress-nginx-controller` VIP when installed (0 extra MetalLB IPs); `--standalone` forces a dedicated Kourier LB |
 | `CUSTOM_DOMAIN` | `<EXTERNAL-IP>.sslip.io` | Override the base domain in `config-domain` (e.g., `k8s.example.com`) |
-| `DOMAIN_TEMPLATE` | `{{.Name}}.{{.Namespace}}.{{.Domain}}` | Override URL format in `config-network` (set to `{{.Name}}-{{.Namespace}}.{{.Domain}}` via `--openshift-urls`) |
-| `OPENSHIFT_URLS` | `false` | Set `true` (or pass `--openshift-urls`) for `<app>-<namespace>.<domain>` URLs |
+| `DOMAIN_TEMPLATE` | `{{.Name}}.{{.Domain}}` (behind Ingress) / `{{.Name}}.{{.Namespace}}.{{.Domain}}` (standalone) | Override URL format in `config-network` |
+| `SHORT_URLS` | `false` (auto `true` behind Ingress) | Set `true` (or pass `--short-urls`) for `<app>.<domain>` URLs |
+| `OPENSHIFT_URLS` | `false` | Set `true` (or pass `--openshift-urls`) for `<app>-<namespace>.<domain>` URLs (avoids collisions across namespaces) |
 | `WITH_SAMPLE` | `false` | Set `true` (or pass `--with-sample`) to deploy `sample-hello.yaml` |
 | `WITH_REGISTRY` | `false` | Set `true` (or pass `--with-registry`) to deploy the self-hosted registry |
 
@@ -83,27 +84,27 @@ ssh <USER>@<CONTROL_PLANE_IP> "~/manifests/knative/install.sh --with-sample"
 
 ## Using a Custom Wildcard Domain (e.g., `k8s.example.com`)
 
-By default, `install.sh` uses `<EXTERNAL-IP>.sslip.io` so every app resolves without DNS setup. To use a uniform custom domain like `k8s.example.com` (similar to OpenShift's `*.apps.<domain>`):
+By default in standalone mode, `install.sh` uses `<EXTERNAL-IP>.sslip.io` so every app resolves without DNS setup. When sharing `ingress-nginx` (Single VIP) or using a custom domain like `k8s.example.com`:
 
-1. **Install with `CUSTOM_DOMAIN` and `--openshift-urls`:**
+1. **Install with `CUSTOM_DOMAIN`:**
    ```bash
-   CUSTOM_DOMAIN=k8s.example.com ./manifests/knative/install.sh --openshift-urls --with-sample
+   CUSTOM_DOMAIN=k8s.example.com ./manifests/knative/install.sh --short-urls --with-sample
    ```
-   - `--openshift-urls` uses a single-level subdomain format (`http://<app>-<namespace>.k8s.example.com`, e.g., `http://hello-cloudrun-default.k8s.example.com`) so a standard wildcard `*.k8s.example.com` DNS record matches every app across all namespaces.
-   - *(Omit `--openshift-urls` if you prefer `http://<app>.<namespace>.k8s.example.com` with multi-level DNS rules like `dnsmasq`.)*
+   - Generates clean URLs like `http://hello-cloudrun.k8s.example.com` (and `http://<app>.k8s.example.com`), automatically matching a single `*.k8s.example.com` wildcard DNS rule.
+   - *(Note: If you deploy apps with the same name in different namespaces, use `--openshift-urls` instead for `<app>-<namespace>.k8s.example.com`.)*
 
-2. **Point Wildcard DNS (`*.k8s.example.com`) to Kourier's LoadBalancer IP:**
-   Check the assigned Kourier `EXTERNAL-IP`:
+2. **Point Wildcard DNS (`*.k8s.example.com`) to the Single Ingress / Kourier VIP:**
+   Check the assigned `EXTERNAL-IP`:
    ```bash
-   kubectl -n kourier-system get svc kourier
+   kubectl -n ingress-nginx get svc ingress-nginx-controller   # or kourier-system/kourier if standalone
    ```
    Then configure DNS in one of these ways:
    - **LAN Router / Pi-hole / AdGuard / `dnsmasq` (recommended for homelab):**
-     `address=/.k8s.example.com/<KOURIER_EXTERNAL_IP>`
+     `address=/k8s.example.com/<EXTERNAL_IP>`
    - **Cloud / External DNS (Route53, Cloudflare, etc.):**
-     Create a wildcard `A` record: `*.k8s.example.com` → `<KOURIER_EXTERNAL_IP>`
+     Create a wildcard `A` record: `*.k8s.example.com` → `<EXTERNAL_IP>`
    - **Quick single-app test (`/etc/hosts` fallback, no wildcard support):**
-     `<KOURIER_EXTERNAL_IP> hello-cloudrun-default.k8s.example.com`
+     `<EXTERNAL_IP> hello-cloudrun.k8s.example.com`
 
 ---
 

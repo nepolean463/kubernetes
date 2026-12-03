@@ -32,9 +32,9 @@ Run from the root of this repository using your active `kubectl` context:
 ./manifests/knative/install.sh --with-registry
 ```
 
-*(Optional: Use a custom OpenShift-style wildcard domain such as `k8s.example.com`:
-`CUSTOM_DOMAIN=k8s.example.com ./manifests/knative/install.sh --openshift-urls --with-registry` — see [README.md](./README.md#using-a-custom-wildcard-domain-eg-k8sexamplecom) for wildcard DNS setup.)*
-*(Optional: If using MetalLB and you want fixed IPs from your pool, pass `KOURIER_LB_IP=<LB_IP> REGISTRY_LB_IP=<REG_IP>`.)*
+*(Optional: Use a custom wildcard domain such as `k8s.example.com` for clean `http://helloworld.k8s.example.com` URLs:
+`CUSTOM_DOMAIN=k8s.example.com ./manifests/knative/install.sh --short-urls --with-registry` — see [README.md](./README.md#using-a-custom-wildcard-domain-eg-k8sexamplecom) for wildcard DNS setup.)*
+*(Optional: If using MetalLB in standalone mode and you want a fixed IP from your pool, pass `KOURIER_LB_IP=<LB_IP>`.)*
 
 <details>
 <summary>Alternative: If kubectl is only configured on a remote control-plane node</summary>

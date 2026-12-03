@@ -9,9 +9,10 @@
 #   ./install.sh                              # Knative + Kourier only (auto LB IP)
 #   ./install.sh --with-sample                # Also deploy sample-hello.yaml
 #   ./install.sh --with-registry              # Also deploy local Artifact Registry
+#   ./install.sh --short-urls                 # Use clean <app>.<domain> URLs
 #   ./install.sh --openshift-urls             # Use <app>-<namespace>.<domain> URLs
-#   CUSTOM_DOMAIN=k8s.example.com ./install.sh --openshift-urls --with-registry
-#   KOURIER_LB_IP=<LB_IP> REGISTRY_LB_IP=<REG_IP> ./install.sh --with-registry
+#   CUSTOM_DOMAIN=k8s.example.com ./install.sh --short-urls --with-registry
+#   KOURIER_LB_IP=<LB_IP> ./install.sh --with-registry
 # ==============================================================================
 set -euo pipefail
 
@@ -20,6 +21,7 @@ KOURIER_LB_IP="${KOURIER_LB_IP:-}"
 CUSTOM_DOMAIN="${CUSTOM_DOMAIN:-}"
 DOMAIN_TEMPLATE="${DOMAIN_TEMPLATE:-}"
 BEHIND_INGRESS="${BEHIND_INGRESS:-auto}"
+SHORT_URLS="${SHORT_URLS:-false}"
 OPENSHIFT_URLS="${OPENSHIFT_URLS:-false}"
 WITH_SAMPLE="${WITH_SAMPLE:-false}"
 WITH_REGISTRY="${WITH_REGISTRY:-false}"
@@ -28,6 +30,7 @@ for arg in "$@"; do
   case "${arg}" in
     --with-sample) WITH_SAMPLE=true ;;
     --with-registry) WITH_REGISTRY=true ;;
+    --short-urls) SHORT_URLS=true ;;
     --openshift-urls) OPENSHIFT_URLS=true ;;
     --behind-ingress) BEHIND_INGRESS=true ;;
     --standalone) BEHIND_INGRESS=false ;;
@@ -54,9 +57,13 @@ if [[ -z "${KOURIER_LB_IP}" ]]; then
   fi
 fi
 
-if [[ "${USE_INGRESS}" == "true" || "${OPENSHIFT_URLS}" == "true" ]] && [[ -z "${DOMAIN_TEMPLATE}" ]]; then
-  # Single-level subdomain format (<app>-<namespace>.<domain>) for *.domain wildcard Ingress
-  DOMAIN_TEMPLATE="{{.Name}}-{{.Namespace}}.{{.Domain}}"
+if [[ -z "${DOMAIN_TEMPLATE}" ]]; then
+  if [[ "${OPENSHIFT_URLS}" == "true" ]]; then
+    DOMAIN_TEMPLATE="{{.Name}}-{{.Namespace}}.{{.Domain}}"
+  elif [[ "${USE_INGRESS}" == "true" || "${SHORT_URLS}" == "true" ]]; then
+    # Clean single-level URL (<app>.<domain>) matching *.domain wildcard DNS & Ingress
+    DOMAIN_TEMPLATE="{{.Name}}.{{.Domain}}"
+  fi
 fi
 
 echo "1/5 Installing Knative Serving CRDs..."
