@@ -373,6 +373,48 @@ Once the host boots, bring the cluster online in order:
 
 ---
 
+### Single-VIP Ingress Reverse Proxy, Wildcard DNS & Optional Cloud Run Lab
+
+Instead of consuming a separate MetalLB IP for every web application, all HTTP/HTTPS traffic shares **one** `ingress-nginx` LoadBalancer VIP (`192.168.1.220`) routed by hostname (`*.k8s.example.com`).
+
+#### 1. Configure Wildcard DNS (`dnsmasq` on KVM Host)
+Add a single wildcard rule to `/opt/docker-dns/dnsmasq.conf` pointing `k8s.example.com` (and all subdomains) to the Ingress VIP:
+```bash
+echo 'address=/k8s.example.com/192.168.1.220' | sudo tee -a /opt/docker-dns/dnsmasq.conf
+docker start dnsmasq || docker restart dnsmasq
+
+# Verify wildcard DNS resolution
+dig +short @192.168.1.62 dashboard.k8s.example.com people.k8s.example.com anyapp.k8s.example.com
+```
+*(Point client workstations or router DHCP DNS to `192.168.1.62` so browsers resolve `*.k8s.example.com` automatically.)*
+
+#### 2. Install / Uninstall Single-VIP Ingress-NGINX (`manifests/ingress/`)
+```bash
+# Install Ingress-NGINX on single VIP, convert dashboard/people-app to ClusterIP, and create Ingress routes
+INGRESS_LB_IP=192.168.1.220 INGRESS_DOMAIN=k8s.example.com ./manifests/ingress/install.sh
+
+# Clean uninstall (removes Ingress-NGINX and route definitions)
+./manifests/ingress/uninstall.sh
+```
+*(If `kubectl` is only configured on `k8s-cp-1`, copy `manifests/ingress` via `scp` and run the same command over SSH.)*
+
+#### 3. Install / Clean Uninstall Optional Serverless Cloud Run Lab (`manifests/knative/`)
+When testing serverless workloads, Knative automatically detects `ingress-nginx`, keeps Kourier as `ClusterIP` (0 extra MetalLB IPs), and registers a wildcard `*.k8s.example.com` Ingress so every app gets a clean `http://<app>.k8s.example.com` URL:
+
+```bash
+# Install Knative Serving + Kourier + Local Artifact Registry behind the Single VIP
+CUSTOM_DOMAIN=k8s.example.com ./manifests/knative/install.sh --with-registry --with-sample
+
+# Verify app URL (e.g. http://hello-cloudrun.k8s.example.com)
+kubectl get ksvc
+
+# Clean uninstall before cluster shutdown (removes Knative, Kourier, local registry, CRDs & node certs.d)
+./manifests/knative/uninstall.sh
+```
+*(See [manifests/knative/CLOUD_RUN_LAB.md](../manifests/knative/CLOUD_RUN_LAB.md) for the full Node.js 22 + Express 5 build/push/deploy/delete-image walkthrough.)*
+
+---
+
 ## 8. Phase 7: Teardown & Clean Rebuild Procedure
 
 ### Fast Rebuild (Using Golden Image & Offline Ceph Cache):
