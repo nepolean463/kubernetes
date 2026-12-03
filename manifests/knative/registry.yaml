@@ -62,7 +62,7 @@ metadata:
   labels:
     app: artifact-registry
 spec:
-  type: LoadBalancer
+  type: NodePort
   selector:
     app: artifact-registry
   ports:

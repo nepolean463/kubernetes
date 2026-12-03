@@ -71,8 +71,8 @@ ssh <USER>@<CONTROL_PLANE_IP> "~/manifests/knative/install.sh --with-sample"
 
 | Variable | Default | Description |
 | :--- | :--- | :--- |
-| `KOURIER_LB_IP` | *(empty — auto-assigned)* | Optional MetalLB IP to pin via `metallb.universe.tf/loadBalancerIPs` |
-| `REGISTRY_LB_IP` | *(empty — auto-assigned)* | Optional MetalLB IP to pin for `artifact-registry` when using `--with-registry` |
+| `KOURIER_LB_IP` | *(empty — auto-assigned)* | Optional MetalLB IP to pin via `metallb.universe.tf/loadBalancerIPs` (forces standalone LB mode) |
+| `BEHIND_INGRESS` | `auto` | `auto` shares `ingress-nginx-controller` VIP when installed (0 extra MetalLB IPs); `--standalone` forces a dedicated Kourier LB |
 | `CUSTOM_DOMAIN` | `<EXTERNAL-IP>.sslip.io` | Override the base domain in `config-domain` (e.g., `k8s.example.com`) |
 | `DOMAIN_TEMPLATE` | `{{.Name}}.{{.Namespace}}.{{.Domain}}` | Override URL format in `config-network` (set to `{{.Name}}-{{.Namespace}}.{{.Domain}}` via `--openshift-urls`) |
 | `OPENSHIFT_URLS` | `false` | Set `true` (or pass `--openshift-urls`) for `<app>-<namespace>.<domain>` URLs |

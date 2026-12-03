@@ -17,9 +17,9 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 KOURIER_LB_IP="${KOURIER_LB_IP:-}"
-REGISTRY_LB_IP="${REGISTRY_LB_IP:-}"
 CUSTOM_DOMAIN="${CUSTOM_DOMAIN:-}"
 DOMAIN_TEMPLATE="${DOMAIN_TEMPLATE:-}"
+BEHIND_INGRESS="${BEHIND_INGRESS:-auto}"
 OPENSHIFT_URLS="${OPENSHIFT_URLS:-false}"
 WITH_SAMPLE="${WITH_SAMPLE:-false}"
 WITH_REGISTRY="${WITH_REGISTRY:-false}"
@@ -29,6 +29,8 @@ for arg in "$@"; do
     --with-sample) WITH_SAMPLE=true ;;
     --with-registry) WITH_REGISTRY=true ;;
     --openshift-urls) OPENSHIFT_URLS=true ;;
+    --behind-ingress) BEHIND_INGRESS=true ;;
+    --standalone) BEHIND_INGRESS=false ;;
     --help|-h)
       sed -n '2,18p' "$0"
       exit 0
@@ -40,12 +42,22 @@ for arg in "$@"; do
   esac
 done
 
-if [[ "${OPENSHIFT_URLS}" == "true" && -z "${DOMAIN_TEMPLATE}" ]]; then
-  DOMAIN_TEMPLATE="{{.Name}}-{{.Namespace}}.{{.Domain}}"
-fi
-
 echo "🔍 Checking cluster connectivity..."
 kubectl cluster-info >/dev/null
+
+USE_INGRESS=false
+if [[ -z "${KOURIER_LB_IP}" ]]; then
+  if [[ "${BEHIND_INGRESS}" == "true" ]]; then
+    USE_INGRESS=true
+  elif [[ "${BEHIND_INGRESS}" == "auto" ]] && kubectl -n ingress-nginx get svc ingress-nginx-controller &>/dev/null; then
+    USE_INGRESS=true
+  fi
+fi
+
+if [[ "${USE_INGRESS}" == "true" || "${OPENSHIFT_URLS}" == "true" ]] && [[ -z "${DOMAIN_TEMPLATE}" ]]; then
+  # Single-level subdomain format (<app>-<namespace>.<domain>) for *.domain wildcard Ingress
+  DOMAIN_TEMPLATE="{{.Name}}-{{.Namespace}}.{{.Domain}}"
+fi
 
 echo "1/5 Installing Knative Serving CRDs..."
 kubectl apply -f "${SCRIPT_DIR}/serving-crds.yaml"
@@ -60,7 +72,10 @@ kubectl apply -f "${SCRIPT_DIR}/serving-core.yaml"
 echo "3/5 Installing Kourier Ingress Gateway..."
 kubectl apply -f "${SCRIPT_DIR}/kourier.yaml"
 
-if [[ -n "${KOURIER_LB_IP}" ]]; then
+if [[ "${USE_INGRESS}" == "true" ]]; then
+  echo "    Sharing single Ingress-NGINX VIP (converting Kourier Service to ClusterIP)..."
+  kubectl patch svc kourier -n kourier-system -p '{"spec":{"type":"ClusterIP"}}'
+elif [[ -n "${KOURIER_LB_IP}" ]]; then
   echo "    Pinning Kourier MetalLB LoadBalancer IP: ${KOURIER_LB_IP}"
   kubectl annotate svc kourier -n kourier-system \
     "metallb.universe.tf/loadBalancerIPs=${KOURIER_LB_IP}" --overwrite
@@ -77,9 +92,16 @@ kubectl patch configmap/config-network -n knative-serving \
 
 EXTERNAL_IP=""
 EXTERNAL_HOST=""
+LB_NS="kourier-system"
+LB_SVC="kourier"
+if [[ "${USE_INGRESS}" == "true" ]]; then
+  LB_NS="ingress-nginx"
+  LB_SVC="ingress-nginx-controller"
+fi
+
 for _ in $(seq 1 30); do
-  EXTERNAL_IP="$(kubectl get svc kourier -n kourier-system -o jsonpath='{.status.loadBalancer.ingress[0].ip}' 2>/dev/null || true)"
-  EXTERNAL_HOST="$(kubectl get svc kourier -n kourier-system -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || true)"
+  EXTERNAL_IP="$(kubectl get svc "${LB_SVC}" -n "${LB_NS}" -o jsonpath='{.status.loadBalancer.ingress[0].ip}' 2>/dev/null || true)"
+  EXTERNAL_HOST="$(kubectl get svc "${LB_SVC}" -n "${LB_NS}" -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || true)"
   if [[ -n "${EXTERNAL_IP}" || -n "${EXTERNAL_HOST}" ]]; then
     break
   fi
@@ -93,8 +115,7 @@ elif [[ -n "${EXTERNAL_IP}" ]]; then
 elif [[ -n "${EXTERNAL_HOST}" ]]; then
   DOMAIN="${EXTERNAL_HOST}"
 else
-  echo "⚠️  Warning: Kourier Service did not receive an EXTERNAL-IP within 60s."
-  echo "    Check 'kubectl get svc -n kourier-system' and patch config-domain manually."
+  echo "⚠️  Warning: ${LB_NS}/${LB_SVC} did not receive an EXTERNAL-IP within 60s."
   exit 1
 fi
 
@@ -109,13 +130,36 @@ if [[ -n "${DOMAIN_TEMPLATE}" ]]; then
     -p "{\"data\":{\"domain-template\":\"${DOMAIN_TEMPLATE}\"}}"
 fi
 
+if [[ "${USE_INGRESS}" == "true" ]]; then
+  echo "    Creating wildcard Ingress (*.${DOMAIN} -> kourier-internal:80)..."
+  cat <<EOF | kubectl apply -f -
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: knative-wildcard
+  namespace: kourier-system
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "300"
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: "*.${DOMAIN}"
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: kourier-internal
+                port:
+                  number: 80
+EOF
+fi
+
 if [[ "${WITH_REGISTRY}" == "true" ]]; then
   echo "📦 Deploying local Artifact Registry (namespace: artifact-registry)..."
   kubectl apply -f "${SCRIPT_DIR}/registry.yaml"
-  if [[ -n "${REGISTRY_LB_IP}" ]]; then
-    kubectl annotate svc artifact-registry -n artifact-registry \
-      "metallb.universe.tf/loadBalancerIPs=${REGISTRY_LB_IP}" --overwrite
-  fi
   kubectl rollout status deployment/artifact-registry -n artifact-registry --timeout=120s
   kubectl rollout status daemonset/registry-node-trust -n artifact-registry --timeout=120s
 
@@ -123,19 +167,14 @@ if [[ "${WITH_REGISTRY}" == "true" ]]; then
   kubectl patch configmap/config-deployment -n knative-serving \
     --type merge \
     -p '{"data":{"registries-skipping-tag-resolving":"kind.local,ko.local,dev.local,localhost:5000"}}'
-
-  REG_IP="$(kubectl get svc artifact-registry -n artifact-registry -o jsonpath='{.status.loadBalancer.ingress[0].ip}' 2>/dev/null || true)"
 fi
 
 echo "=========================================================="
 echo "✅ Knative Serving + Kourier is ready!"
-echo "   Gateway Endpoint : ${EXTERNAL_IP:-${EXTERNAL_HOST}}"
+echo "   Gateway Endpoint : ${EXTERNAL_IP:-${EXTERNAL_HOST}} ($([[ "${USE_INGRESS}" == "true" ]] && echo 'Shared Ingress-NGINX VIP' || echo 'Kourier LB'))"
 echo "   Base Domain      : ${DOMAIN}"
 if [[ "${WITH_REGISTRY}" == "true" ]]; then
   echo "   Local Registry   : localhost:5000 (via port-forward/NodePort 30500)"
-  if [[ -n "${REG_IP:-}" ]]; then
-    echo "   Registry LAN IP  : ${REG_IP}:5000"
-  fi
 fi
 echo "=========================================================="
 
