@@ -9,6 +9,8 @@
 #   ./install.sh                              # Knative + Kourier only (auto LB IP)
 #   ./install.sh --with-sample                # Also deploy sample-hello.yaml
 #   ./install.sh --with-registry              # Also deploy local Artifact Registry
+#   ./install.sh --openshift-urls             # Use <app>-<namespace>.<domain> URLs
+#   CUSTOM_DOMAIN=k8s.example.com ./install.sh --openshift-urls --with-registry
 #   KOURIER_LB_IP=<LB_IP> REGISTRY_LB_IP=<REG_IP> ./install.sh --with-registry
 # ==============================================================================
 set -euo pipefail
@@ -17,6 +19,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 KOURIER_LB_IP="${KOURIER_LB_IP:-}"
 REGISTRY_LB_IP="${REGISTRY_LB_IP:-}"
 CUSTOM_DOMAIN="${CUSTOM_DOMAIN:-}"
+DOMAIN_TEMPLATE="${DOMAIN_TEMPLATE:-}"
+OPENSHIFT_URLS="${OPENSHIFT_URLS:-false}"
 WITH_SAMPLE="${WITH_SAMPLE:-false}"
 WITH_REGISTRY="${WITH_REGISTRY:-false}"
 
@@ -24,8 +28,9 @@ for arg in "$@"; do
   case "${arg}" in
     --with-sample) WITH_SAMPLE=true ;;
     --with-registry) WITH_REGISTRY=true ;;
+    --openshift-urls) OPENSHIFT_URLS=true ;;
     --help|-h)
-      sed -n '2,16p' "$0"
+      sed -n '2,18p' "$0"
       exit 0
       ;;
     *)
@@ -34,6 +39,10 @@ for arg in "$@"; do
       ;;
   esac
 done
+
+if [[ "${OPENSHIFT_URLS}" == "true" && -z "${DOMAIN_TEMPLATE}" ]]; then
+  DOMAIN_TEMPLATE="{{.Name}}-{{.Namespace}}.{{.Domain}}"
+fi
 
 echo "🔍 Checking cluster connectivity..."
 kubectl cluster-info >/dev/null
@@ -92,6 +101,13 @@ fi
 kubectl patch configmap/config-domain -n knative-serving \
   --type merge \
   -p "{\"data\":{\"${DOMAIN}\":\"\"}}"
+
+if [[ -n "${DOMAIN_TEMPLATE}" ]]; then
+  echo "    Setting URL template: ${DOMAIN_TEMPLATE}"
+  kubectl patch configmap/config-network -n knative-serving \
+    --type merge \
+    -p "{\"data\":{\"domain-template\":\"${DOMAIN_TEMPLATE}\"}}"
+fi
 
 if [[ "${WITH_REGISTRY}" == "true" ]]; then
   echo "📦 Deploying local Artifact Registry (namespace: artifact-registry)..."

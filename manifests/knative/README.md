@@ -73,9 +73,37 @@ ssh <USER>@<CONTROL_PLANE_IP> "~/manifests/knative/install.sh --with-sample"
 | :--- | :--- | :--- |
 | `KOURIER_LB_IP` | *(empty — auto-assigned)* | Optional MetalLB IP to pin via `metallb.universe.tf/loadBalancerIPs` |
 | `REGISTRY_LB_IP` | *(empty — auto-assigned)* | Optional MetalLB IP to pin for `artifact-registry` when using `--with-registry` |
-| `CUSTOM_DOMAIN` | `<EXTERNAL-IP>.sslip.io` | Override the base domain in `config-domain` |
+| `CUSTOM_DOMAIN` | `<EXTERNAL-IP>.sslip.io` | Override the base domain in `config-domain` (e.g., `k8s.example.com`) |
+| `DOMAIN_TEMPLATE` | `{{.Name}}.{{.Namespace}}.{{.Domain}}` | Override URL format in `config-network` (set to `{{.Name}}-{{.Namespace}}.{{.Domain}}` via `--openshift-urls`) |
+| `OPENSHIFT_URLS` | `false` | Set `true` (or pass `--openshift-urls`) for `<app>-<namespace>.<domain>` URLs |
 | `WITH_SAMPLE` | `false` | Set `true` (or pass `--with-sample`) to deploy `sample-hello.yaml` |
 | `WITH_REGISTRY` | `false` | Set `true` (or pass `--with-registry`) to deploy the self-hosted registry |
+
+---
+
+## Using a Custom Wildcard Domain (e.g., `k8s.example.com`)
+
+By default, `install.sh` uses `<EXTERNAL-IP>.sslip.io` so every app resolves without DNS setup. To use a uniform custom domain like `k8s.example.com` (similar to OpenShift's `*.apps.<domain>`):
+
+1. **Install with `CUSTOM_DOMAIN` and `--openshift-urls`:**
+   ```bash
+   CUSTOM_DOMAIN=k8s.example.com ./manifests/knative/install.sh --openshift-urls --with-sample
+   ```
+   - `--openshift-urls` uses a single-level subdomain format (`http://<app>-<namespace>.k8s.example.com`, e.g., `http://hello-cloudrun-default.k8s.example.com`) so a standard wildcard `*.k8s.example.com` DNS record matches every app across all namespaces.
+   - *(Omit `--openshift-urls` if you prefer `http://<app>.<namespace>.k8s.example.com` with multi-level DNS rules like `dnsmasq`.)*
+
+2. **Point Wildcard DNS (`*.k8s.example.com`) to Kourier's LoadBalancer IP:**
+   Check the assigned Kourier `EXTERNAL-IP`:
+   ```bash
+   kubectl -n kourier-system get svc kourier
+   ```
+   Then configure DNS in one of these ways:
+   - **LAN Router / Pi-hole / AdGuard / `dnsmasq` (recommended for homelab):**
+     `address=/.k8s.example.com/<KOURIER_EXTERNAL_IP>`
+   - **Cloud / External DNS (Route53, Cloudflare, etc.):**
+     Create a wildcard `A` record: `*.k8s.example.com` → `<KOURIER_EXTERNAL_IP>`
+   - **Quick single-app test (`/etc/hosts` fallback, no wildcard support):**
+     `<KOURIER_EXTERNAL_IP> hello-cloudrun-default.k8s.example.com`
 
 ---
 
