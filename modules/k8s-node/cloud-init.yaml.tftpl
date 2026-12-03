@@ -90,13 +90,19 @@ runcmd:
       apt-mark hold kubelet kubeadm kubectl cri-tools
     fi
 
-  # 4. Ensure containerd config with SystemdCgroup = true
-  - mkdir -p /etc/containerd
+  # 4. Ensure containerd config with SystemdCgroup = true and certs.d support
+  - mkdir -p /etc/containerd/conf.d /etc/containerd/certs.d
   - |
     if [ ! -s /etc/containerd/config.toml ]; then
       containerd config default > /etc/containerd/config.toml
       sed -i 's/SystemdCgroup = false/SystemdCgroup = true/' /etc/containerd/config.toml
     fi
+  - |
+    cat <<'EOF' > /etc/containerd/conf.d/99-registry-certs.toml
+    version = 3
+    [plugins."io.containerd.cri.v1.images".registry]
+      config_path = "/etc/containerd/certs.d"
+    EOF
   - systemctl daemon-reload
   - systemctl restart containerd
   - systemctl enable containerd

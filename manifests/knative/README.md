@@ -17,9 +17,12 @@ A self-contained, portable setup to deploy a **Google Cloud Run-equivalent** ser
 | [serving-crds.yaml](./serving-crds.yaml) | Knative Serving Custom Resource Definitions (`v1.24.1`) |
 | [serving-core.yaml](./serving-core.yaml) | Knative Serving core (`controller`, `autoscaler`, `activator`, `webhook`) |
 | [kourier.yaml](./kourier.yaml) | Lightweight Envoy-based Knative Ingress (`v1.24.2`) |
-| [install.sh](./install.sh) | Portable installer (supports auto-IP, pinned MetalLB IP, custom domain, `--with-sample`) |
-| [uninstall.sh](./uninstall.sh) | Clean uninstaller removing sample apps, Kourier, Knative core, CRDs, and namespaces |
+| [install.sh](./install.sh) | Portable installer (supports `--with-registry`, `--with-sample`, pinned MetalLB IPs) |
+| [uninstall.sh](./uninstall.sh) | Clean uninstaller removing lab apps, local registry + node configs, Kourier, Knative core, CRDs |
+| [registry.yaml](./registry.yaml) | Self-hosted `registry:2.8.3` + temporary node `containerd` `certs.d` sync DaemonSet |
 | [sample-hello.yaml](./sample-hello.yaml) | Sample scale-to-zero Cloud Run-style service (`hello-cloudrun`) |
+| [lab-helloworld/](./lab-helloworld/) | Modern Node.js 22 + Express 5 Cloud Run lab app (`Dockerfile`, `service.yaml`) |
+| [CLOUD_RUN_LAB.md](./CLOUD_RUN_LAB.md) | Step-by-step Tasks 1–6 hands-on guide mirroring the Google Cloud Run + Artifact Registry lab |
 
 ---
 

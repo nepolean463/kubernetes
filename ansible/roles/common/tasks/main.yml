@@ -93,6 +93,24 @@
     replace: 'SystemdCgroup = true'
   notify: Restart containerd
 
+- name: Configure containerd single certs.d config_path for local/custom registries
+  ansible.builtin.file:
+    path: /etc/containerd/conf.d
+    state: directory
+    mode: '0755'
+
+- name: Write containerd certs.d drop-in configuration
+  ansible.builtin.copy:
+    dest: /etc/containerd/conf.d/99-registry-certs.toml
+    owner: root
+    group: root
+    mode: '0644'
+    content: |
+      version = 3
+      [plugins."io.containerd.cri.v1.images".registry]
+        config_path = "/etc/containerd/certs.d"
+  notify: Restart containerd
+
 - name: Ensure containerd service is running and enabled
   ansible.builtin.systemd:
     name: containerd
