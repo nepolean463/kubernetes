@@ -1,6 +1,6 @@
 # Knative Serving + Kourier (Cloud Run-like Serverless on Kubernetes)
 
-A self-contained, portable setup to deploy a **Google Cloud Run-equivalent** serverless platform on **this lab cluster** or **any Kubernetes cluster** using **Knative Serving (`v1.24.1`)** and **Kourier (`v1.24.2`)**.
+A self-contained, portable setup to deploy a **Google Cloud Run-equivalent** serverless platform on **any Kubernetes cluster** using **Knative Serving (`v1.24.1`)** and **Kourier (`v1.24.2`)**.
 
 ## Features
 - **Scale-to-Zero & Cold-Start Wakeup:** Pods automatically terminate when idle and wake up on incoming HTTP traffic via the Knative Activator.
@@ -17,7 +17,7 @@ A self-contained, portable setup to deploy a **Google Cloud Run-equivalent** ser
 | [serving-crds.yaml](./serving-crds.yaml) | Knative Serving Custom Resource Definitions (`v1.24.1`) |
 | [serving-core.yaml](./serving-core.yaml) | Knative Serving core (`controller`, `autoscaler`, `activator`, `webhook`) |
 | [kourier.yaml](./kourier.yaml) | Lightweight Envoy-based Knative Ingress (`v1.24.2`) |
-| [install.sh](./install.sh) | Portable installer (supports `--with-registry`, `--with-sample`, pinned MetalLB IPs) |
+| [install.sh](./install.sh) | Portable installer (auto-detects LB IP, or accepts `KOURIER_LB_IP`, `--with-registry`, `--with-sample`) |
 | [uninstall.sh](./uninstall.sh) | Clean uninstaller removing lab apps, local registry + node configs, Kourier, Knative core, CRDs |
 | [registry.yaml](./registry.yaml) | Self-hosted `registry:2.8.3` + temporary node `containerd` `certs.d` sync DaemonSet |
 | [sample-hello.yaml](./sample-hello.yaml) | Sample scale-to-zero Cloud Run-style service (`hello-cloudrun`) |
@@ -28,52 +28,54 @@ A self-contained, portable setup to deploy a **Google Cloud Run-equivalent** ser
 
 ## Prerequisites
 
-1. A working Kubernetes cluster with `kubectl` configured.
-2. A **LoadBalancer provider** (e.g., **MetalLB** on bare-metal/homelab, or cloud LB on GKE/EKS/AKS, or ServiceLB on k3s).
-3. **Outbound internet / registry access from pods** (Knative's `controller` resolves container image tags to SHA digests over HTTPS).
+1. A working Kubernetes cluster with `kubectl` configured locally (or via `export KUBECONFIG=/path/to/kubeconfig`).
+2. A **LoadBalancer provider** (e.g., **MetalLB** on bare-metal/homelab, ServiceLB on k3s, or a cloud LB on GKE/EKS/AKS).
+3. **Outbound internet / registry access from pods** (Knative's `controller` resolves public container image tags to SHA digests over HTTPS).
 
 > [!NOTE]
-> **Homelab / Dual-NIC Gotcha (IPv6 & MTU):**
-> If `Revision` fails with `failed to resolve image to digest: context deadline exceeded`:
+> **Homelab / Dual-NIC Networking Note (IPv6 & MTU):**
+> If a `Revision` fails with `failed to resolve image to digest: context deadline exceeded`:
 > 1. Ensure nodes disable IPv6 on physical/external NICs while **keeping `::1` enabled on loopback `lo`** (required by `kube-apiserver`):
 >    ```ini
 >    net.ipv6.conf.all.disable_ipv6 = 1
 >    net.ipv6.conf.default.disable_ipv6 = 1
 >    net.ipv6.conf.lo.disable_ipv6 = 0
 >    ```
-> 2. Ensure external/CNI MTUs match (`enp0s3` = `1500`, `flannel.1` = `1450`, `cni0` = `1450`, `veth*` = `1450`). An MTU mismatch (`1040`/`990` vs `1450`) breaks TLS handshakes inside pods even when `ping` works.
+> 2. Ensure external/CNI MTUs match (e.g., node NIC `1500`, `flannel.1` / `cni0` / `veth*` `1450`). An MTU mismatch breaks TLS handshakes inside pods even when `ping` works.
 
 ---
 
 ## Quick Start
 
-### Option A: Directly on Any Cluster (where `kubectl` is configured)
+### Standard Installation (Recommended — Uses Your Current `kubectl` Context)
 
 ```bash
-# 1. Install Knative + Kourier + auto-detect LoadBalancer IP + deploy sample app
+# Install Knative + Kourier + auto-detect LoadBalancer IP + deploy sample app
 ./manifests/knative/install.sh --with-sample
 
-# Or pin a specific MetalLB IP (e.g., 192.168.1.222 in this lab):
-KOURIER_LB_IP=192.168.1.222 ./manifests/knative/install.sh --with-sample
+# Or optionally pin specific MetalLB IPs from your pool:
+KOURIER_LB_IP=<YOUR_KOURIER_IP> ./manifests/knative/install.sh --with-sample
 ```
 
-### Option B: From the KVM Host in This Lab (via SSH to `k8s-cp-1`)
-
-If `kubectl` is only configured on `k8s-cp-1` (`192.168.1.210`):
+<details>
+<summary>Alternative: If kubectl is only configured on a remote control-plane host</summary>
 
 ```bash
-# Copy manifests to control plane & install with pinned IP 192.168.1.222
-scp -r manifests/knative ubuntu@192.168.1.210:~/manifests/
-ssh ubuntu@192.168.1.210 "KOURIER_LB_IP=192.168.1.222 ~/manifests/knative/install.sh --with-sample"
+scp -r manifests/knative <USER>@<CONTROL_PLANE_IP>:~/manifests/
+ssh <USER>@<CONTROL_PLANE_IP> "~/manifests/knative/install.sh --with-sample"
 ```
 
-### Configuration Environment Variables (`install.sh`)
+</details>
+
+### Optional Environment Variables (`install.sh`)
 
 | Variable | Default | Description |
 | :--- | :--- | :--- |
 | `KOURIER_LB_IP` | *(empty — auto-assigned)* | Optional MetalLB IP to pin via `metallb.universe.tf/loadBalancerIPs` |
+| `REGISTRY_LB_IP` | *(empty — auto-assigned)* | Optional MetalLB IP to pin for `artifact-registry` when using `--with-registry` |
 | `CUSTOM_DOMAIN` | `<EXTERNAL-IP>.sslip.io` | Override the base domain in `config-domain` |
 | `WITH_SAMPLE` | `false` | Set `true` (or pass `--with-sample`) to deploy `sample-hello.yaml` |
+| `WITH_REGISTRY` | `false` | Set `true` (or pass `--with-registry`) to deploy the self-hosted registry |
 
 ---
 
@@ -81,9 +83,9 @@ ssh ubuntu@192.168.1.210 "KOURIER_LB_IP=192.168.1.222 ~/manifests/knative/instal
 
 ### 1. Call the Deployed Endpoint
 ```bash
-kubectl get ksvc hello-cloudrun
-# Example URL: http://hello-cloudrun.default.192.168.1.222.sslip.io
-curl http://hello-cloudrun.default.192.168.1.222.sslip.io
+APP_URL=$(kubectl get ksvc hello-cloudrun -o jsonpath='{.status.url}')
+echo "Service URL: ${APP_URL}"
+curl "${APP_URL}"
 ```
 
 ### 2. Watch Scale-to-Zero & Cold-Start Wakeup
@@ -93,7 +95,7 @@ curl http://hello-cloudrun.default.192.168.1.222.sslip.io
 kubectl get pods -w
 
 # Send a request -> Activator holds connection, boots pod (0 -> 1), returns HTTP 200
-curl http://hello-cloudrun.default.192.168.1.222.sslip.io
+curl "${APP_URL}"
 ```
 
 ### 3. Deploy Your Own App (`Service`)
@@ -130,12 +132,10 @@ spec:
 
 ## Clean Uninstall (Return to Bare Cluster)
 
-To completely remove `hello-cloudrun`, Kourier, Knative Serving, and all Knative CRDs/namespaces:
+To completely remove `hello-cloudrun`, `helloworld`, any local registry + node configs, Kourier, Knative Serving, and all Knative CRDs/namespaces:
 
 ```bash
-# Locally (where kubectl is configured):
 ./manifests/knative/uninstall.sh
-
-# Or from the KVM host in this lab:
-ssh ubuntu@192.168.1.210 "~/manifests/knative/uninstall.sh && rm -rf ~/manifests/knative"
 ```
+
+*(If running from a remote control-plane host over SSH: `ssh <USER>@<CONTROL_PLANE_IP> "~/manifests/knative/uninstall.sh && rm -rf ~/manifests/knative"`)*

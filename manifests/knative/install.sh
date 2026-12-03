@@ -6,10 +6,10 @@
 # GKE, AKS, k3s/ServiceLB, etc.).
 #
 # Usage:
-#   ./install.sh                              # Knative + Kourier only
+#   ./install.sh                              # Knative + Kourier only (auto LB IP)
 #   ./install.sh --with-sample                # Also deploy sample-hello.yaml
 #   ./install.sh --with-registry              # Also deploy local Artifact Registry
-#   KOURIER_LB_IP=192.168.1.222 REGISTRY_LB_IP=192.168.1.223 ./install.sh --with-registry
+#   KOURIER_LB_IP=<LB_IP> REGISTRY_LB_IP=<REG_IP> ./install.sh --with-registry
 # ==============================================================================
 set -euo pipefail
 
