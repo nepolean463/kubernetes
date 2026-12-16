@@ -188,7 +188,7 @@ terraform apply -auto-approve
 *Expected Result:*
 - Libvirt downloads base image (first run only, cached thereafter).
 - Thin-provisioned root volumes created under `/var/lib/libvirt/images`.
-- 3 VMs booted and bridged to `bridge0`.
+- 6 VMs booted and bridged to `bridge0` (1 control-plane, 2 workers, 3 dedicated Ceph storage nodes).
 - Outputs display node IPs and ready-to-run SSH commands.
 
 ---
@@ -208,9 +208,9 @@ ansible-playbook -i inventory.ini site.yml
 ### What the Playbook Executes:
 1. **Play 0 (Pre-flight):** Automatically waits for SSH and waits for `cloud-init status --wait` to ensure all user creation and cloud-init bootstrap is complete.
 2. **Play 1 (Common):** Pre-caches Ceph container images from `image-cache/ceph-images.tar` into `containerd` on storage/worker nodes, verifies kernel modules (`overlay`, `br_netfilter`, `rbd`), sets sysctls, and disables swap persistently.
-3. **Play 2 (Control Plane):** Executes `kubeadm init --pod-network-cidr=10.244.0.0/16`, configures `/home/ubuntu/.kube/config`, deploys Calico CNI, and pulls the cluster admin kubeconfig to the host.
+3. **Play 2 (Control Plane):** Executes `kubeadm init --pod-network-cidr=10.244.0.0/16`, configures `/home/ubuntu/.kube/config`, deploys Flannel CNI over the internal KVM network (`10.240.0.*`), and pulls the cluster admin kubeconfig to the host.
 4. **Play 3 (Workers & Storage):** Dynamically retrieves a join token from the control plane and joins worker and storage nodes in parallel.
-5. **Play 4 (Verification):** Polls node readiness until all 6 nodes report `Ready`.
+5. **Play 4 (Verification & Kubelet Serving TLS):** Polls node readiness until all 6 nodes report `Ready`, labels external LAN IPs and storage nodes, and runs `enable-kubelet-tls.yml` (`serverTLSBootstrap: true` + `kubernetes.io/kubelet-serving` CSR approval) so `metrics-server` and Kubelet endpoints use valid CA-signed certs.
 6. **Play 5 (Addons - MetalLB & Dashboard):** Configures `strictARP: true` in kube-proxy, deploys MetalLB operator, creates the LAN IP pool (`192.168.1.220-230`), deploys the Kubernetes Dashboard as a LoadBalancer on port `443`, and prints the access URL (`https://192.168.1.220`) and admin token directly in the terminal!
 7. **Play 6 (Rook-Ceph Distributed Storage):** Deploys Rook CRDs, Common RBAC, Operator, CephCluster (`3 MONs`, `3 OSDs` on raw `/dev/vdb`), Ceph Block Pool with dynamic `rook-ceph-block (default)` StorageClass, and Ceph toolbox pod.
 

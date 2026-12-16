@@ -1,0 +1,84 @@
+---
+# Play 1: Enable Kubelet serving certificate bootstrap on all nodes
+- name: Enable Kubelet Serving TLS Bootstrap on All Nodes
+  hosts: k8s_cluster
+  gather_facts: false
+  become: true
+
+  tasks:
+    - name: Ensure rotateCertificates is enabled in kubelet config
+      ansible.builtin.lineinfile:
+        path: /var/lib/kubelet/config.yaml
+        regexp: '^rotateCertificates:'
+        line: 'rotateCertificates: true'
+        backup: true
+      register: rotate_cert_cfg
+      notify: Restart kubelet
+
+    - name: Ensure serverTLSBootstrap is enabled in kubelet config
+      ansible.builtin.lineinfile:
+        path: /var/lib/kubelet/config.yaml
+        regexp: '^serverTLSBootstrap:'
+        line: 'serverTLSBootstrap: true'
+        backup: true
+      register: tls_bootstrap_cfg
+      notify: Restart kubelet
+
+    - name: Apply pending kubelet restart before checking CSRs
+      ansible.builtin.meta: flush_handlers
+
+  handlers:
+    - name: Restart kubelet
+      ansible.builtin.systemd:
+        name: kubelet
+        state: restarted
+
+# Play 2: Approve pending kubernetes.io/kubelet-serving CSRs from control plane
+- name: Approve Kubelet Serving CSRs
+  hosts: control_plane
+  gather_facts: false
+  become: false
+
+  tasks:
+    - name: Wait for nodes to submit kubelet-serving CSRs after kubelet restart
+      ansible.builtin.pause:
+        seconds: 15
+      when: >
+        (groups['k8s_cluster']
+        | map('extract', hostvars, 'tls_bootstrap_cfg')
+        | select('defined')
+        | selectattr('changed', 'equalto', true)
+        | list | length > 0)
+        or
+        (groups['k8s_cluster']
+        | map('extract', hostvars, 'rotate_cert_cfg')
+        | select('defined')
+        | selectattr('changed', 'equalto', true)
+        | list | length > 0)
+
+    - name: Find pending kubernetes.io/kubelet-serving CSRs
+      ansible.builtin.shell: |
+        kubectl get csr -o jsonpath='{range .items[?(@.spec.signerName=="kubernetes.io/kubelet-serving")]}{.metadata.name}{" "}{.status.conditions[0].type}{"\n"}{end}' \
+          | awk '$2=="" {print $1}'
+      environment:
+        KUBECONFIG: /home/ubuntu/.kube/config
+      register: pending_csrs
+      changed_when: false
+
+    - name: Approve pending kubelet-serving CSRs
+      ansible.builtin.command: "kubectl certificate approve {{ item }}"
+      loop: "{{ pending_csrs.stdout_lines }}"
+      when: pending_csrs.stdout_lines | length > 0
+      environment:
+        KUBECONFIG: /home/ubuntu/.kube/config
+
+    - name: Show current CSR summary
+      ansible.builtin.command: kubectl get csr
+      environment:
+        KUBECONFIG: /home/ubuntu/.kube/config
+      register: csr_list
+      changed_when: false
+
+    - name: Print CSR summary
+      ansible.builtin.debug:
+        var: csr_list.stdout_lines

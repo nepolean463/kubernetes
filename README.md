@@ -10,35 +10,50 @@ A modular, production-standard Infrastructure-as-Code (Terraform) and Configurat
 ## 🏗️ Dual-NIC & Ceph Storage Topology
 
 ```
-                                      [ Physical LAN: 192.168.1.0/24 ]
-                                                      │
-                                             [ Host Bridge: bridge0 ]
-                                                      │
-                ┌───────────────────────┬─────────────┴─────────┬───────────────────────┐
-                │ lan0 (External)       │ lan0 (External)       │ lan0 (External)       │ lan0 (External)
-        ┌───────▼───────────────┐ ┌─────▼─────────────────┐ ┌───▼───────────────────┐ ┌─▼─────────────────────┐
-        │ k8s-cp-1              │ │ k8s-worker-1          │ │ k8s-worker-2          │ │ k8s-storage-1         │
-        │ 192.168.1.210/24      │ │ 192.168.1.211/24      │ │ 192.168.1.212/24      │ │ 192.168.1.215/24      │
-        │ Gateway: 192.168.1.1  │ │ Gateway: 192.168.1.1  │ │ Gateway: 192.168.1.1  │ │ Gateway: 192.168.1.1  │
-        │ (SSH, Web, MetalLB)   │ │ (SSH, Web, MetalLB)   │ │ (SSH, Web, MetalLB)   │ │ (SSH, Web)            │
-        ├───────────────────────┤ ├───────────────────────┤ ├───────────────────────┤ ├───────────────────────┤
-        │ 10.240.0.10/24        │ │ 10.240.0.11/24        │ │ 10.240.0.12/24        │ │ 10.240.0.15/24        │
-        │ internal0 (Internal)  │ │ internal0 (Internal)  │ │ internal0 (Internal)  │ │ internal0 (Internal)  │
-        │ (NO Default Gateway)  │ │ (NO Default Gateway)  │ │ (NO Default Gateway)  │ │ (NO Default Gateway)  │
-        │                       │ │                       │ │                       │ │ /dev/vdb: 15 GiB raw  │
-        └───────▲───────────────┘ └─────▲─────────────────┘ └───▲───────────────────┘ └─▲─────────────────────┘
-                │                       │                       │                       │
-                └───────────────────────┴───────────────┬───────┴───────────────────────┘
-                                                        │
-                                     [ KVM Internal Virtual Network ]
-                                      Subnet: 10.240.0.0/24 (virbr1)
-                                      (etcd, API Server, Flannel CNI, Ceph Storage I/O)
-                                                        │
-                     ┌──────────────────────────────────┴──────────────────────────────────┐
-                     ▼                                                                     ▼
-          [ MetalLB Layer 2 Pool ]                                           [ Rook-Ceph Block Storage ]
-            Announced on LAN: 192.168.1.220 - 192.168.1.230                   StorageClass: rook-ceph-block
-            VIP: https://192.168.1.220 (Dashboard port 443)                   Dynamic PVC Provisioning (RBD)
+                                 [ Physical LAN: 192.168.1.0/24 ]
+                                                 │
+                                        [ Host Bridge: bridge0 ]
+                                                 │
+             ┌───────────────────────────┬───────┴───────────────────┐
+             │ lan0 (External)           │ lan0 (External)           │ lan0 (External)
+     ┌───────▼───────────────┐   ┌───────▼───────────────┐   ┌───────▼───────────────┐
+     │ k8s-cp-1              │   │ k8s-worker-1          │   │ k8s-worker-2          │
+     │ 192.168.1.210/24      │   │ 192.168.1.211/24      │   │ 192.168.1.212/24      │
+     │ Gateway: 192.168.1.1  │   │ Gateway: 192.168.1.1  │   │ Gateway: 192.168.1.1  │
+     │ (SSH, API, MetalLB)   │   │ (SSH, Web, MetalLB)   │   │ (SSH, Web, MetalLB)   │
+     ├───────────────────────┤   ├───────────────────────┤   ├───────────────────────┤
+     │ 10.240.0.10/24        │   │ 10.240.0.11/24        │   │ 10.240.0.12/24        │
+     │ internal0 (No GW)     │   │ internal0 (No GW)     │   │ internal0 (No GW)     │
+     └───────▲───────────────┘   └───────▲───────────────┘   └───────▲───────────────┘
+             │                           │                           │
+             └───────────────────────────┴───────┬───────────────────┘
+                                                 │
+                                  [ KVM Internal Virtual Network ]
+                                   Subnet: 10.240.0.0/24 (virbr1)
+                             (etcd, API Server, Flannel CNI, Ceph Replication)
+                                                 │
+             ┌───────────────────────────┬───────┴───────────────────┐
+             │ internal0 (No GW)         │ internal0 (No GW)         │ internal0 (No GW)
+     ┌───────▼───────────────┐   ┌───────▼───────────────┐   ┌───────▼───────────────┐
+     │ k8s-storage-1         │   │ k8s-storage-2         │   │ k8s-storage-3         │
+     │ 10.240.0.15/24        │   │ 10.240.0.16/24        │   │ 10.240.0.17/24        │
+     │ /dev/vdb: 5 GiB raw   │   │ /dev/vdb: 5 GiB raw   │   │ /dev/vdb: 5 GiB raw   │
+     ├───────────────────────┤   ├───────────────────────┤   ├───────────────────────┤
+     │ 192.168.1.215/24      │   │ 192.168.1.216/24      │   │ 192.168.1.217/24      │
+     │ lan0 (GW: 192.168.1.1)│   │ lan0 (GW: 192.168.1.1)│   │ lan0 (GW: 192.168.1.1)│
+     │ (SSH, Ceph MON/OSD)   │   │ (SSH, Ceph MON/OSD)   │   │ (SSH, Ceph MON/OSD)   │
+     └───────▲───────────────┘   └───────▲───────────────┘   └───────▲───────────────┘
+             │                           │                           │
+             └───────────────────────────┴───────┬───────────────────┘
+                                                 │
+                                        [ Host Bridge: bridge0 ]
+                                      (LAN Access & MetalLB VIPs)
+                                                 │
+                  ┌──────────────────────────────┴──────────────────────────────┐
+                  ▼                                                             ▼
+       [ MetalLB Layer 2 Pool ]                                   [ Rook-Ceph Block Storage ]
+         Announced on LAN: 192.168.1.220 - 192.168.1.230            StorageClass: rook-ceph-block
+         VIP: https://192.168.1.220 (Dashboard port 443)            Dynamic 3-Replica PVCs (RBD)
 ```
 
 ---
@@ -80,7 +95,9 @@ A modular, production-standard Infrastructure-as-Code (Terraform) and Configurat
     ├── ansible.cfg             # SSH pipelining, sudo, inventory configuration
     ├── inventory.ini           # Cluster inventory with ansible_host and internal_ip
     ├── inventory.ini.example   # Example cluster inventory template
-    ├── site.yml                # Main orchestrator playbook (pre-flight, k8s, MetalLB, Dashboard)
+    ├── site.yml                # Main orchestrator playbook (pre-flight, k8s, TLS, MetalLB, Dashboard, Ceph)
+    ├── enable-kubelet-tls.yml  # Enables serverTLSBootstrap & approves kubelet-serving CSRs
+    ├── deploy-ceph.yml         # Deploys Rook-Ceph distributed storage across k8s-storage-1..3
     └── roles/
         ├── common/             # Kernel modules, sysctl, containerd, kubelet --node-ip
         ├── control_plane/      # kubeadm init on internal IP, extra SANs, Flannel internal CNI
@@ -109,7 +126,7 @@ This repository provides three complete deployment architectures managed via Git
 cd ~/k8s-terraform
 # 1. Teardown active cluster & clean keys
 terraform destroy -auto-approve
-ssh-keygen -R 192.168.1.210 2>/dev/null; ssh-keygen -R 192.168.1.211 2>/dev/null; ssh-keygen -R 192.168.1.212 2>/dev/null; ssh-keygen -R 192.168.1.215 2>/dev/null; rm -f kubeconfig ~/.kube/config
+ssh-keygen -R 192.168.1.210 2>/dev/null; ssh-keygen -R 192.168.1.211 2>/dev/null; ssh-keygen -R 192.168.1.212 2>/dev/null; ssh-keygen -R 192.168.1.215 2>/dev/null; ssh-keygen -R 192.168.1.216 2>/dev/null; ssh-keygen -R 192.168.1.217 2>/dev/null; rm -f kubeconfig ~/.kube/config
 
 # 2. Switch to dual-nic-ceph branch
 git checkout dual-nic-ceph
@@ -182,12 +199,15 @@ export KUBECONFIG=~/k8s-terraform/kubeconfig
 kubectl get nodes -L node.kubernetes.io/external-ip -o wide
 ```
 
-Output:
+Output (6 nodes: 1 control-plane, 2 workers, 3 dedicated Ceph storage nodes):
 ```
-NAME           STATUS   ROLES           AGE   VERSION    INTERNAL-IP   EXTERNAL-IP   OS-IMAGE             KERNEL-VERSION      CONTAINER-RUNTIME    EXTERNAL-IP
-k8s-cp-1       Ready    control-plane   28m   v1.35.10   10.240.0.10   <none>        Ubuntu 24.04.5 LTS   6.8.0-147-generic   containerd://2.2.1   192.168.1.210
-k8s-worker-1   Ready    <none>          28m   v1.35.10   10.240.0.11   <none>        Ubuntu 24.04.5 LTS   6.8.0-147-generic   containerd://2.2.1   192.168.1.211
-k8s-worker-2   Ready    <none>          28m   v1.35.10   10.240.0.12   <none>        Ubuntu 24.04.5 LTS   6.8.0-147-generic   containerd://2.2.1   192.168.1.212
+NAME            STATUS   ROLES           AGE   VERSION    INTERNAL-IP   EXTERNAL-IP   OS-IMAGE             KERNEL-VERSION      CONTAINER-RUNTIME    EXTERNAL-IP
+k8s-cp-1        Ready    control-plane   28m   v1.35.10   10.240.0.10   <none>        Ubuntu 24.04.5 LTS   6.8.0-147-generic   containerd://2.2.1   192.168.1.210
+k8s-storage-1   Ready    storage         28m   v1.35.10   10.240.0.15   <none>        Ubuntu 24.04.5 LTS   6.8.0-147-generic   containerd://2.2.1   192.168.1.215
+k8s-storage-2   Ready    storage         28m   v1.35.10   10.240.0.16   <none>        Ubuntu 24.04.5 LTS   6.8.0-147-generic   containerd://2.2.1   192.168.1.216
+k8s-storage-3   Ready    storage         28m   v1.35.10   10.240.0.17   <none>        Ubuntu 24.04.5 LTS   6.8.0-147-generic   containerd://2.2.1   192.168.1.217
+k8s-worker-1    Ready    <none>          28m   v1.35.10   10.240.0.11   <none>        Ubuntu 24.04.5 LTS   6.8.0-147-generic   containerd://2.2.1   192.168.1.211
+k8s-worker-2    Ready    <none>          28m   v1.35.10   10.240.0.12   <none>        Ubuntu 24.04.5 LTS   6.8.0-147-generic   containerd://2.2.1   192.168.1.212
 ```
 
 #### 💡 Deep Dive: Why is `EXTERNAL-IP` `<none>` in `kubectl get nodes`?
@@ -215,6 +235,26 @@ ssh -i ~/.ssh/id_ed25519_sno ubuntu@192.168.1.215  # k8s-storage-1
 ssh -i ~/.ssh/id_ed25519_sno ubuntu@192.168.1.216  # k8s-storage-2
 ssh -i ~/.ssh/id_ed25519_sno ubuntu@192.168.1.217  # k8s-storage-3
 ```
+
+---
+
+## 🔐 Kubelet Serving TLS Bootstrap & Metrics Server
+
+`site.yml` imports [`ansible/enable-kubelet-tls.yml`](ansible/enable-kubelet-tls.yml) so all 6 nodes (`k8s-cp-1`, `k8s-worker-1..2`, `k8s-storage-1..3`) issue valid cluster-CA-signed Kubelet serving certificates with internal IP SANs (`10.240.0.x`), instead of self-signed certs:
+
+- Sets `rotateCertificates: true` and `serverTLSBootstrap: true` in `/var/lib/kubelet/config.yaml` and restarts `kubelet` when changed.
+- Approves pending `kubernetes.io/kubelet-serving` CSRs on the control plane.
+- Enables `metrics-server` (via Helm without `--kubelet-insecure-tls`) to scrape `:10250/metrics/resource` cleanly:
+  ```bash
+  # Apply on an existing cluster (already included in site.yml for fresh builds)
+  cd ~/k8s-terraform/ansible && ./.venv/bin/ansible-playbook enable-kubelet-tls.yml
+
+  # Install/upgrade metrics-server cleanly with Helm
+  helm repo add metrics-server https://kubernetes-sigs.github.io/metrics-server/
+  helm repo update
+  helm upgrade --install metrics-server metrics-server/metrics-server -n kube-system
+  kubectl top node
+  ```
 
 ---
 

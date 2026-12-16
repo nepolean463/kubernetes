@@ -83,6 +83,9 @@
       ansible.builtin.debug:
         var: final_nodes.stdout_lines
 
+# Play 4b: Enable CA-signed Kubelet serving certificates (for Metrics Server, kubectl logs/exec)
+- import_playbook: enable-kubelet-tls.yml
+
 # Play 5: Automatically Deploy MetalLB & Kubernetes Dashboard
 - name: Deploy Core Cluster Addons (MetalLB & Dashboard)
   hosts: control_plane
