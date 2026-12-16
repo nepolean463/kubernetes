@@ -12,6 +12,12 @@
 
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+if [[ -z "${KUBECONFIG:-}" && -f "${ROOT_DIR}/kubeconfig" ]]; then
+  export KUBECONFIG="${ROOT_DIR}/kubeconfig"
+fi
+
 CP_NODES=("k8s-cp-1")
 STORAGE_NODES=("k8s-storage-1" "k8s-storage-2" "k8s-storage-3")
 WORKER_NODES=("k8s-worker-1" "k8s-worker-2")
@@ -73,7 +79,7 @@ echo "  ✅ All 6 nodes are Ready!"
 echo ""
 echo "⏳ Step 5: Waiting for all 3 Ceph OSDs to reconnect..."
 retries=0
-while [[ $retries -lt 30 ]]; do
+while [[ $retries -lt 60 ]]; do
   if kubectl -n rook-ceph exec deploy/rook-ceph-tools -- ceph osd stat 2>/dev/null | grep -q "3 up, 3 in"; then
     echo "  ✅ All 3 Ceph OSDs are online (3 up, 3 in)!"
     break

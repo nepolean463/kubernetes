@@ -13,6 +13,12 @@
 
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+if [[ -z "${KUBECONFIG:-}" && -f "${ROOT_DIR}/kubeconfig" ]]; then
+  export KUBECONFIG="${ROOT_DIR}/kubeconfig"
+fi
+
 WORKER_NODES=("k8s-worker-1" "k8s-worker-2")
 STORAGE_NODES=("k8s-storage-1" "k8s-storage-2" "k8s-storage-3")
 CP_NODES=("k8s-cp-1")
