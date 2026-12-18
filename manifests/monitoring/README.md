@@ -28,6 +28,14 @@ Implements a full **Metric Collection → Metric Storage → Visualization, Upti
   - `http://alerts.k8s.example.com`
 - Override the domain anytime with `MONITORING_DOMAIN=apps.mydomain.com ./manifests/monitoring/install.sh`.
 
+### Grafana Credentials
+- **Username:** `admin`
+- **Default Password:** `admin-lab-password` *(configured in [values-prometheus.yaml](./values-prometheus.yaml) — change `grafana.adminPassword` before installing for shared environments)*
+- **Retrieve from cluster Secret anytime:**
+  ```bash
+  kubectl get secret kps-grafana -n monitoring -o jsonpath='{.data.admin-password}' | base64 -d; echo
+  ```
+
 ### Recommended Grafana Dashboards to Import
 1. **Rook-Ceph Cluster:** Grafana ID `2842` (or `5336` for OSDs, `5342` for Pools)
 2. **Blackbox Exporter (Uptime Checks):** Grafana ID `7587`
