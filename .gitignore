@@ -18,6 +18,10 @@ terraform.tfvars
 kubeconfig
 *.kubeconfig
 *.conf
+manifests/rbac/certs/
+*.key
+*.crt
+*.csr
 
 # Ansible virtual environment and caches
 ansible/.venv/

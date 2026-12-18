@@ -1,0 +1,79 @@
+# ==============================================================================
+# DIY Kubernetes "IAM Roles" (RBAC Roles, ClusterRoles & ServiceAccount Roles)
+# ==============================================================================
+# Apply with:
+#   kubectl apply -f manifests/rbac/roles.yaml
+# ==============================================================================
+
+---
+# 1. Namespace-scoped Developer Role ("IAM Policy" for app developers)
+#    Allows managing workloads & networking, reading logs/exec, but BLOCKS
+#    reading Secrets or modifying RBAC/ResourceQuotas.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: ns-developer
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "pods/exec", "pods/portforward", "services", "configmaps", "events", "persistentvolumeclaims"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "replicasets", "statefulsets", "daemonsets"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["batch"]
+    resources: ["jobs", "cronjobs"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingresses"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["serving.knative.dev"]
+    resources: ["services", "routes", "configurations", "revisions"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+
+---
+# 2. Namespace-scoped Read-Only Role (Auditor / Viewer without Secret access)
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: ns-readonly
+rules:
+  - apiGroups: ["", "apps", "batch", "networking.k8s.io", "serving.knative.dev"]
+    resources: ["pods", "pods/log", "services", "configmaps", "events", "deployments", "replicasets", "statefulsets", "jobs", "cronjobs", "ingresses"]
+    verbs: ["get", "list", "watch"]
+
+---
+# 3. Cluster-wide Read-Only Role (Infrastructure Observer)
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cluster-viewer
+rules:
+  - apiGroups: [""]
+    resources: ["nodes", "namespaces", "pods", "pods/log", "services", "events", "persistentvolumes", "persistentvolumeclaims"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps", "networking.k8s.io", "storage.k8s.io"]
+    resources: ["deployments", "daemonsets", "statefulsets", "ingresses", "storageclasses"]
+    verbs: ["get", "list", "watch"]
+
+---
+# 4. Application / CI-CD "IAM Role" Example (ServiceAccount + RoleBinding)
+#    Pods or CI pipelines assume this ServiceAccount instead of human user certs.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ci-deployer
+  namespace: default
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ci-deployer-developer
+  namespace: default
+subjects:
+  - kind: ServiceAccount
+    name: ci-deployer
+    namespace: default
+roleRef:
+  kind: ClusterRole
+  name: ns-developer
+  apiGroup: rbac.authorization.k8s.io
