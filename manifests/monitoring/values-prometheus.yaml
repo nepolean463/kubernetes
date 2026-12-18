@@ -67,18 +67,27 @@ grafana:
   enabled: true
   adminUser: admin
   adminPassword: admin-lab-password
+  deploymentStrategy:
+    type: Recreate
   persistence:
     enabled: true
     size: 512Mi
   ingress:
     enabled: false
+  livenessProbe:
+    httpGet:
+      path: /api/health
+      port: 3000
+    initialDelaySeconds: 60
+    timeoutSeconds: 15
+    failureThreshold: 10
   resources:
     requests:
-      cpu: 50m
-      memory: 128Mi
-    limits:
-      cpu: 300m
+      cpu: 100m
       memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
   sidecar:
     dashboards:
       enabled: true
