@@ -74,6 +74,7 @@ A modular, production-standard Infrastructure-as-Code (Terraform) and Configurat
 ├── manifests/
 │   ├── ingress/                # Single-VIP Ingress-NGINX reverse proxy & app Ingress routes
 │   ├── knative/                # Optional Cloud Run-like serverless stack (Knative Serving + Kourier)
+│   ├── monitoring/             # Prometheus, Grafana, OpenTelemetry Collector & Blackbox uptime stack
 │   ├── rbac/                   # DIY Kubernetes users (CSR), RBAC "IAM roles", and ServiceAccounts
 │   ├── dashboard.yaml          # Kubernetes Dashboard with LoadBalancer on port 443 & admin RBAC
 │   ├── metallb-config.yaml     # MetalLB IPAddressPool (192.168.1.220-230) & L2Advertisement

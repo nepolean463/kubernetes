@@ -1,0 +1,40 @@
+# ==============================================================================
+# Custom Alert Policies (GCP Cloud Monitoring "Alert Policies" Equivalent)
+# ==============================================================================
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: lab-alert-policies
+  namespace: monitoring
+  labels:
+    release: kps
+spec:
+  groups:
+    - name: lab-uptime-and-storage.rules
+      rules:
+        - alert: UptimeCheckFailed
+          expr: probe_success == 0
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Uptime check failed for {{ $labels.instance }}"
+            description: "Blackbox HTTP/HTTPS probe to {{ $labels.instance }} has been failing for >1m."
+
+        - alert: CephClusterUnhealthy
+          expr: ceph_health_status > 0
+          for: 2m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Ceph cluster is not HEALTH_OK (status={{ $value }})"
+            description: "Rook-Ceph health_status is non-zero (1=HEALTH_WARN, 2=HEALTH_ERR)."
+
+        - alert: CephOsdDown
+          expr: count(ceph_osd_up == 0) > 0
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: "One or more Ceph OSDs are down"
+            description: "Detected {{ $value }} Ceph OSD(s) in down state."

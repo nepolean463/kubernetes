@@ -1,0 +1,132 @@
+# ==============================================================================
+# OpenTelemetry Collector (GCP Cloud Monitoring "Collector" Equivalent)
+# ==============================================================================
+# Receives:
+#   - OTLP gRPC (:4317) and OTLP HTTP (:4318) custom metrics from apps
+#   - Prometheus scrape targets (e.g., Rook-Ceph MGR/Exporter if present)
+# Exports:
+#   - Prometheus remote_write into kube-prometheus-stack TSDB
+# ==============================================================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: otel-collector-config
+  namespace: monitoring
+data:
+  config.yaml: |
+    receivers:
+      otlp:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4317
+          http:
+            endpoint: 0.0.0.0:4318
+      prometheus:
+        config:
+          scrape_configs:
+            - job_name: otel-collector-self
+              scrape_interval: 30s
+              static_configs:
+                - targets: ["127.0.0.1:8888"]
+            - job_name: rook-ceph-mgr
+              scrape_interval: 30s
+              static_configs:
+                - targets: ["rook-ceph-mgr.rook-ceph.svc.cluster.local:9283"]
+            - job_name: rook-ceph-exporter
+              scrape_interval: 30s
+              static_configs:
+                - targets: ["rook-ceph-exporter.rook-ceph.svc.cluster.local:9926"]
+
+    processors:
+      memory_limiter:
+        check_interval: 5s
+        limit_mib: 120
+        spike_limit_mib: 30
+      batch:
+        timeout: 5s
+
+    exporters:
+      prometheusremotewrite:
+        endpoint: http://kps-prometheus.monitoring.svc.cluster.local:9090/api/v1/write
+        tls:
+          insecure: true
+
+    service:
+      telemetry:
+        metrics:
+          readers:
+            - pull:
+                exporter:
+                  prometheus:
+                    host: 0.0.0.0
+                    port: 8888
+      pipelines:
+        metrics:
+          receivers: [otlp, prometheus]
+          processors: [memory_limiter, batch]
+          exporters: [prometheusremotewrite]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: otel-collector
+  namespace: monitoring
+  labels:
+    app: otel-collector
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: otel-collector
+  template:
+    metadata:
+      labels:
+        app: otel-collector
+    spec:
+      containers:
+        - name: otel-collector
+          image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.167.0
+          args: ["--config=/etc/otel/config.yaml"]
+          ports:
+            - name: otlp-grpc
+              containerPort: 4317
+            - name: otlp-http
+              containerPort: 4318
+            - name: metrics
+              containerPort: 8888
+          volumeMounts:
+            - name: config
+              mountPath: /etc/otel
+          resources:
+            requests:
+              cpu: 30m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 160Mi
+      volumes:
+        - name: config
+          configMap:
+            name: otel-collector-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: otel-collector
+  namespace: monitoring
+  labels:
+    app: otel-collector
+spec:
+  type: ClusterIP
+  selector:
+    app: otel-collector
+  ports:
+    - name: otlp-grpc
+      port: 4317
+      targetPort: 4317
+    - name: otlp-http
+      port: 4318
+      targetPort: 4318
+    - name: metrics
+      port: 8888
+      targetPort: 8888

@@ -103,7 +103,7 @@ variable "workers" {
     "k8s-worker-1" = {
       vcpu             = 2
       memory           = 1536
-      disk_size        = 10737418240 # 10 GiB in bytes
+      disk_size        = 16106127360 # 15 GiB in bytes (prevents Kubelet DiskPressure)
       ip_cidr          = "192.168.1.211/24"
       mac_address      = "52:54:00:10:01:11"
       internal_ip_cidr = "10.240.0.11/24"
@@ -112,7 +112,7 @@ variable "workers" {
     "k8s-worker-2" = {
       vcpu             = 2
       memory           = 1536
-      disk_size        = 10737418240 # 10 GiB in bytes
+      disk_size        = 16106127360 # 15 GiB in bytes (prevents Kubelet DiskPressure)
       ip_cidr          = "192.168.1.212/24"
       mac_address      = "52:54:00:10:01:12"
       internal_ip_cidr = "10.240.0.12/24"

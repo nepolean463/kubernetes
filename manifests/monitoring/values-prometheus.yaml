@@ -1,0 +1,128 @@
+# ==============================================================================
+# Homelab-Tuned kube-prometheus-stack Values (GCP Cloud Monitoring Mirror)
+# ==============================================================================
+# Sized to run comfortably alongside Ceph + Ingress + workloads on small VMs.
+# Persistence uses the cluster's default StorageClass (e.g., rook-ceph-block).
+# ==============================================================================
+
+fullnameOverride: kps
+
+defaultRules:
+  create: true
+  rules:
+    # Disable rules for kubeadm control-plane endpoints bound only to 127.0.0.1
+    etcd: false
+    kubeControllerManager: false
+    kubeSchedulerAlerting: false
+    kubeSchedulerRecording: false
+
+# Disable scraping of control-plane static pods bound to 127.0.0.1 on kubeadm
+kubeEtcd:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+
+prometheusOperator:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 192Mi
+
+prometheus:
+  ingress:
+    enabled: false
+  prometheusSpec:
+    scrapeInterval: 30s
+    evaluationInterval: 30s
+    retention: 2d
+    retentionSize: 800MB
+    # Accept remote_write from OpenTelemetry Collector (OTel -> Prometheus TSDB)
+    enableRemoteWriteReceiver: true
+    # Discover ServiceMonitors, PodMonitors, Probes & Rules across ALL namespaces
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    probeSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 1Gi
+
+grafana:
+  enabled: true
+  adminUser: admin
+  adminPassword: admin-lab-password
+  persistence:
+    enabled: true
+    size: 512Mi
+  ingress:
+    enabled: false
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 300m
+      memory: 256Mi
+  sidecar:
+    dashboards:
+      enabled: true
+      searchNamespace: ALL
+    datasources:
+      enabled: true
+  # Pre-load Grafana plugin / dashboard configuration cleanly
+  grafana.ini:
+    server:
+      root_url: "%(protocol)s://%(domain)s/"
+
+alertmanager:
+  enabled: true
+  ingress:
+    enabled: false
+  alertmanagerSpec:
+    resources:
+      requests:
+        cpu: 25m
+        memory: 48Mi
+      limits:
+        cpu: 150m
+        memory: 128Mi
+
+kubeStateMetrics:
+  enabled: true
+
+kube-state-metrics:
+  resources:
+    requests:
+      cpu: 20m
+      memory: 32Mi
+    limits:
+      cpu: 100m
+      memory: 96Mi
+
+nodeExporter:
+  enabled: true
+
+prometheus-node-exporter:
+  resources:
+    requests:
+      cpu: 15m
+      memory: 16Mi
+    limits:
+      cpu: 100m
+      memory: 48Mi
